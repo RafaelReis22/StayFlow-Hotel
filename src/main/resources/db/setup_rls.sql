@@ -7,8 +7,12 @@ CREATE TABLE IF NOT EXISTS reservas (
     data_saida DATE NOT NULL,
     valor NUMERIC(12,2) NOT NULL,
     forma_pagamento VARCHAR(50) NOT NULL DEFAULT 'Dinheiro',
+    status VARCHAR(20) NOT NULL DEFAULT 'CONFIRMADA', -- CONFIRMADA, HOSPEDADA, FINALIZADA ou CANCELADA
     tenant_id VARCHAR(50) NOT NULL -- Adicionado para RLS
 );
+
+-- Bancos criados antes do controle de check-in/check-out
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'CONFIRMADA';
 
 CREATE TABLE IF NOT EXISTS hospedes (
     id SERIAL PRIMARY KEY,
