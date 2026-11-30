@@ -1,112 +1,101 @@
-import React, { useState, useEffect } from 'react'
-import axios from 'axios'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Users, Plus, Trash2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
+import { api } from '../api/client'
+import { useHotelData } from '../hooks/useHotelData'
+import { formatIsoDate, formatShort } from '../lib/dates'
+import { fullName, plural } from '../lib/hotel'
+import { GuestForm } from '../components/forms'
+import { Avatar, ConfirmDialog, StatePanel } from '../components/ui'
 
-const Guests = () => {
-  const [guests, setGuests] = useState([])
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [formData, setFormData] = useState({
-    nome: '', sobrenome: '', birthDate: '', nacionalidade: '', telefone: ''
-  })
+export default function Guests() {
+  const { status, guests, guestsError, stays, reload, perform } = useHotelData()
+  const [formOpen, setFormOpen] = useState(false)
+  const [toDelete, setToDelete] = useState(null)
 
-  const fetchGuests = async () => {
-    try {
-      const res = await axios.get('/api/guests')
-      setGuests(res.data)
-    } catch (err) { console.error(err) }
+  const stayById = useMemo(() => new Map(stays.map((s) => [s.id, s])), [stays])
+  const sorted = useMemo(() => guests.slice().sort((a, b) => fullName(a).localeCompare(fullName(b), 'pt-BR')), [guests])
+
+  const confirmDelete = async () => {
+    const result = await perform(() => api.deleteGuest(toDelete.id), `${fullName(toDelete)} removido.`)
+    if (result.ok) setToDelete(null)
   }
 
-  useEffect(() => { fetchGuests() }, [])
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    try {
-      await axios.post('/api/guests', formData)
-      setIsModalOpen(false)
-      fetchGuests()
-      setFormData({ nome: '', sobrenome: '', birthDate: '', nacionalidade: '', telefone: '' })
-    } catch (err) { console.error('Erro ao cadastrar hóspede:', err) }
-  }
-
-  const handleDelete = async (id) => {
-    if (window.confirm('Excluir este hóspede?')) {
-      try {
-        await axios.delete(`/api/guests/${id}`)
-        fetchGuests()
-      } catch (err) { console.error(err) }
-    }
-  }
+  const failed = guestsError && !guests.length
 
   return (
-    <motion.div initial={{opacity: 0, y: 20}} animate={{opacity: 1, y: 0}} transition={{duration: 0.5}}>
-      <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem'}}>
-        <h2 style={{fontSize: '1.8rem'}}><Users size={24} style={{marginRight: '0.5rem'}}/> Gerenciamento de Hóspedes</h2>
-        <button onClick={() => setIsModalOpen(true)} className="btn-primary" style={{display: 'flex', alignItems: 'center', gap: '0.5rem'}}>
-          <Plus size={20}/> Novo Hóspede
-        </button>
+    <div className="sf-page">
+      <div className="sf-page__head">
+        <div>
+          <span className="sf-muted">{plural(guests.length, 'hóspede cadastrado', 'hóspedes cadastrados')}</span>
+          <h1>Hóspedes</h1>
+        </div>
+        <button type="button" className="sf-btn sf-btn--dark" onClick={() => setFormOpen(true)}><Plus size={16} aria-hidden="true" /> Novo hóspede</button>
       </div>
 
-      <div className="glass-card" style={{padding: '0'}}>
-        <table style={{width: '100%', borderCollapse: 'collapse'}}>
-          <thead style={{background: 'rgba(255,255,255,0.02)'}}>
-            <tr style={{textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--text-dim)'}}>
-              <th style={{padding: '1.5rem'}}>Nome Completo</th>
-              <th style={{padding: '1.5rem'}}>Nacionalidade</th>
-              <th style={{padding: '1.5rem'}}>Telefone</th>
-              <th style={{padding: '1.5rem'}}>Ação</th>
-            </tr>
-          </thead>
-          <tbody>
-            {guests.map(guest => (
-              <tr key={guest.id} style={{borderBottom: '1px solid var(--border)'}}>
-                <td style={{padding: '1.5rem', fontWeight: 500}}>{guest.nome} {guest.sobrenome}</td>
-                <td style={{padding: '1.5rem'}}>{guest.nacionalidade}</td>
-                <td style={{padding: '1.5rem'}}>{guest.telefone}</td>
-                <td style={{padding: '1.5rem'}}>
-                  <button onClick={() => handleDelete(guest.id)} style={{background: 'none', border: 'none', cursor: 'pointer', color: '#ff4444'}}>
-                    <Trash2 size={18}/>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <section className="sf-card" aria-labelledby="guests-title">
+        <div className="sf-card__head">
+          <h2 id="guests-title">Todos os hóspedes</h2>
+        </div>
 
-      {/* Modal de Cadastro */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="modal-overlay">
-            <motion.div initial={{scale: 0.9, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{scale: 0.9, opacity: 0}} className="glass-card modal-content" style={{maxWidth: '500px', width: '90%', padding: '2rem', position: 'relative'}}>
-              <button onClick={() => setIsModalOpen(false)} style={{position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', cursor: 'pointer', color: 'white'}}><X/></button>
-              <h3 style={{fontSize: '1.5rem', marginBottom: '1.5rem'}}>Cadastrar Hóspede</h3>
-              <form onSubmit={handleSubmit} style={{display: 'flex', flexDirection: 'column', gap: '1rem'}}>
-                <div style={{display: 'flex', gap: '1rem'}}>
-                  <input placeholder="Nome" required  style={inputStyle} value={formData.nome} onChange={e => setFormData({...formData, nome: e.target.value})}/>
-                  <input placeholder="Sobrenome" required style={inputStyle} value={formData.sobrenome} onChange={e => setFormData({...formData, sobrenome: e.target.value})}/>
-                </div>
-                <input type="date" required style={inputStyle} value={formData.birthDate} onChange={e => setFormData({...formData, birthDate: e.target.value})}/>
-                <input placeholder="Nacionalidade" required style={inputStyle} value={formData.nacionalidade} onChange={e => setFormData({...formData, nacionalidade: e.target.value})}/>
-                <input placeholder="Telefone" required style={inputStyle} value={formData.telefone} onChange={e => setFormData({...formData, telefone: e.target.value})}/>
-                <button type="submit" className="btn-primary" style={{marginTop: '1rem', padding: '1rem'}}>Salvar Hóspede</button>
-              </form>
-            </motion.div>
-          </div>
+        {status === 'loading' && <StatePanel kind="loading" title="Carregando hóspedes…" />}
+        {status !== 'loading' && failed && (
+          <StatePanel kind="error" title="Não foi possível carregar os hóspedes." action={<button type="button" className="sf-btn sf-btn--dark" onClick={reload}>Tentar de novo</button>}>{guestsError}</StatePanel>
         )}
-      </AnimatePresence>
-    </motion.div>
+        {status !== 'loading' && !failed && (sorted.length ? (
+          <div className="sf-table-wrap">
+            <table className="sf-table">
+              <thead>
+                <tr>
+                  <th scope="col">Nome</th>
+                  <th scope="col">Nacionalidade</th>
+                  <th scope="col">Telefone</th>
+                  <th scope="col">Nascimento</th>
+                  <th scope="col">Reserva</th>
+                  <th scope="col"><span className="sf-sr-only">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((guest) => {
+                  const stay = guest.reservationId != null ? stayById.get(guest.reservationId) : null
+                  return (
+                    <tr key={guest.id}>
+                      <td>
+                        <span className="sf-rowlink sf-rowlink--static">
+                          <Avatar name={fullName(guest)} tone="face" />
+                          <span className="sf-strong">{fullName(guest)}</span>
+                        </span>
+                      </td>
+                      <td>{guest.nacionalidade}</td>
+                      <td className="sf-nowrap">{guest.telefone}</td>
+                      <td className="sf-nowrap">{formatIsoDate(guest.birthDate)}</td>
+                      <td className="sf-nowrap">
+                        {stay ? <span><span className="sf-strong">#{stay.id}</span> <span className="sf-muted">{formatShort(stay.inDay)} até {formatShort(stay.outDay)}</span></span> : <span className="sf-muted">Sem reserva</span>}
+                      </td>
+                      <td className="sf-num">
+                        <button type="button" className="sf-icon-btn sf-icon-btn--danger" aria-label={`Remover ${fullName(guest)}`} onClick={() => setToDelete(guest)}>
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <StatePanel kind="empty" title="Nenhum hóspede cadastrado." action={<button type="button" className="sf-btn sf-btn--dark" onClick={() => setFormOpen(true)}>Cadastrar o primeiro hóspede</button>} />
+        ))}
+      </section>
+
+      <GuestForm open={formOpen} onClose={() => setFormOpen(false)} />
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        title={toDelete ? `Remover ${fullName(toDelete)}?` : ''}
+        description="O cadastro do hóspede é apagado. Isso não pode ser desfeito."
+        confirmLabel="Remover hóspede"
+        onConfirm={confirmDelete}
+        onClose={() => setToDelete(null)}
+      />
+    </div>
   )
 }
-
-const inputStyle = {
-  width: '100%',
-  padding: '0.8rem 1rem',
-  borderRadius: '10px',
-  background: 'rgba(255,255,255,0.05)',
-  border: '1px solid var(--border)',
-  color: 'white',
-  outline: 'none'
-}
-
-export default Guests

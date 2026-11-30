@@ -1,139 +1,156 @@
-import React, { useState, useEffect } from 'react'
-import axios from 'axios'
-import { motion, AnimatePresence } from 'framer-motion'
-import { CalendarCheck, Plus, Trash2, X, CreditCard } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Trash2 } from 'lucide-react'
+import { api } from '../api/client'
+import { useHotelData } from '../hooks/useHotelData'
+import { formatShort, today } from '../lib/dates'
+import { STATUS, STATUS_LABEL, formatMoney, plural } from '../lib/hotel'
+import { stayBadge } from '../components/ReservationDetail'
+import { GuestForm, ReservationForm } from '../components/forms'
+import { Avatar, ConfirmDialog, StatePanel } from '../components/ui'
 
-const Reservations = () => {
-  const [reservas, setReservas] = useState([])
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [formData, setFormData] = useState({
-    checkInDate: '', checkOutDate: '', value: '', paymentMethod: 'Dinheiro'
-  })
+const FILTERS = [
+  { key: 'ALL', label: 'Todas' },
+  { key: STATUS.CONFIRMADA, label: 'Confirmadas' },
+  { key: STATUS.HOSPEDADA, label: 'Hospedadas' },
+  { key: STATUS.FINALIZADA, label: 'Finalizadas' },
+  { key: STATUS.CANCELADA, label: 'Canceladas' }
+]
 
-  const fetchReservas = async () => {
-    try {
-      const res = await axios.get('/api/reservations')
-      setReservas(res.data)
-    } catch (err) { console.error(err) }
+const normalize = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+export default function Reservations() {
+  const { status, error, stays, reload, perform } = useHotelData()
+  const [params, setParams] = useSearchParams()
+  const [filter, setFilter] = useState('ALL')
+  const [toDelete, setToDelete] = useState(null)
+  const [guestFormFor, setGuestFormFor] = useState(null)
+  const query = params.get('q') ?? ''
+  const formOpen = params.get('nova') === '1'
+
+  const setParam = (key, value) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
   }
 
-  useEffect(() => { fetchReservas() }, [])
+  // A busca do topo leva para cá; ao chegar com uma busca nova, mostra todas as situações.
+  useEffect(() => { if (query) setFilter('ALL') }, [query])
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    try {
-      await axios.post('/api/reservations', formData)
-      setIsModalOpen(false)
-      fetchReservas()
-      setFormData({ checkInDate: '', checkOutDate: '', value: '', paymentMethod: 'Dinheiro' })
-    } catch (err) { console.error('Erro ao cadastrar reserva:', err) }
+  const visible = useMemo(() => {
+    const q = normalize(query.trim().replace(/^#/, ''))
+    return stays
+      .filter((s) => filter === 'ALL' || s.status === filter)
+      .filter((s) => !q || String(s.id) === q || s.guests.some((g) => normalize(`${g.nome} ${g.sobrenome}`).includes(q)))
+      .sort((a, b) => b.inDay - a.inDay || b.id - a.id)
+  }, [stays, filter, query])
+
+  const confirmDelete = async () => {
+    const result = await perform(() => api.deleteReservation(toDelete.id), `Reserva #${toDelete.id} excluída.`)
+    if (result.ok) setToDelete(null)
   }
 
-  const handleDelete = async (id) => {
-    if (window.confirm('Excluir esta reserva?')) {
-      try {
-        await axios.delete(`/api/reservations/${id}`)
-        fetchReservas()
-      } catch (err) { console.error(err) }
-    }
-  }
+  const counts = useMemo(() => {
+    const c = { ALL: stays.length }
+    for (const s of stays) c[s.status] = (c[s.status] ?? 0) + 1
+    return c
+  }, [stays])
 
   return (
-    <motion.div initial={{opacity: 0, y: 20}} animate={{opacity: 1, y: 0}} transition={{duration: 0.5}}>
-      <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem'}}>
-        <h2 style={{fontSize: '1.8rem'}}><CalendarCheck size={24} style={{marginRight: '0.5rem'}}/> Gerenciamento de Reservas</h2>
-        <button onClick={() => setIsModalOpen(true)} className="btn-primary" style={{display: 'flex', alignItems: 'center', gap: '0.5rem'}}>
-          <Plus size={20}/> Nova Reserva
-        </button>
+    <div className="sf-page">
+      <div className="sf-page__head">
+        <div>
+          <span className="sf-muted">{plural(stays.length, 'reserva cadastrada', 'reservas cadastradas')}</span>
+          <h1>Reservas</h1>
+        </div>
       </div>
 
-      <div className="glass-card" style={{padding: '0'}}>
-        <table style={{width: '100%', borderCollapse: 'collapse'}}>
-          <thead style={{background: 'rgba(255,255,255,0.02)'}}>
-            <tr style={{textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--text-dim)'}}>
-              <th style={{padding: '1.5rem'}}>ID</th>
-              <th style={{padding: '1.5rem'}}>Check-in</th>
-              <th style={{padding: '1.5rem'}}>Check-out</th>
-              <th style={{padding: '1.5rem'}}>Valor</th>
-              <th style={{padding: '1.5rem'}}>Meio de Pagamento</th>
-              <th style={{padding: '1.5rem'}}>Ação</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reservas.map(res => (
-              <tr key={res.id} style={{borderBottom: '1px solid var(--border)'}}>
-                <td style={{padding: '1.5rem'}}>#{res.id}</td>
-                <td style={{padding: '1.5rem'}}>{res.checkInDate}</td>
-                <td style={{padding: '1.5rem'}}>{res.checkOutDate}</td>
-                <td style={{padding: '1.5rem', fontWeight: 600}}>R$ {res.value}</td>
-                <td style={{padding: '1.5rem'}}>{res.paymentMethod}</td>
-                <td style={{padding: '1.5rem'}}>
-                  <button onClick={() => handleDelete(res.id)} style={{background: 'none', border: 'none', cursor: 'pointer', color: '#ff4444'}}>
-                    <Trash2 size={18}/>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Modal de Cadastro */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="modal-overlay">
-            <motion.div initial={{scale: 0.9, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{scale: 0.9, opacity: 0}} className="glass-card modal-content" style={{maxWidth: '500px', width: '90%', padding: '2rem', position: 'relative'}}>
-              <button onClick={() => setIsModalOpen(false)} style={{position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', cursor: 'pointer', color: 'white'}}><X/></button>
-              <h3 style={{fontSize: '1.5rem', marginBottom: '1.5rem'}}>Cadastrar Reserva</h3>
-              <form onSubmit={handleSubmit} style={{display: 'flex', flexDirection: 'column', gap: '1rem'}}>
-                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem'}}>
-                  <div>
-                    <label style={labelStyle}>Data de Entrada</label>
-                    <input type="date" required style={inputStyle} value={formData.checkInDate} onChange={e => setFormData({...formData, checkInDate: e.target.value})}/>
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Data de Saída</label>
-                    <input type="date" required style={inputStyle} value={formData.checkOutDate} onChange={e => setFormData({...formData, checkOutDate: e.target.value})}/>
-                  </div>
-                </div>
-                <div>
-                  <label style={labelStyle}>Valor da Reserva (R$)</label>
-                  <input type="number" step="0.01" required placeholder="Ex: 450.00" style={inputStyle} value={formData.value} onChange={e => setFormData({...formData, value: e.target.value})}/>
-                </div>
-                <div>
-                  <label style={labelStyle}>Forma de Pagamento</label>
-                  <select required style={inputStyle} value={formData.paymentMethod} onChange={e => setFormData({...formData, paymentMethod: e.target.value})}>
-                    <option value="Dinheiro">Dinheiro</option>
-                    <option value="Cartão de Crédito">Cartão de Crédito</option>
-                    <option value="Cartão de Débito">Cartão de Débito</option>
-                    <option value="Pix">Pix</option>
-                  </select>
-                </div>
-                <button type="submit" className="btn-primary" style={{marginTop: '1rem', padding: '1rem'}}>Confirmar Reserva</button>
-              </form>
-            </motion.div>
+      <section className="sf-card" aria-labelledby="res-title">
+        <div className="sf-card__head">
+          <div className="sf-card__title">
+            <h2 id="res-title">{query ? `Resultados para “${query}”` : 'Todas as reservas'}</h2>
+            {query && <button type="button" className="sf-btn sf-btn--text" onClick={() => setParam('q', '')}>Limpar busca</button>}
           </div>
+          <div className="sf-segmented" role="group" aria-label="Filtrar por situação">
+            {FILTERS.map((f) => (
+              <button key={f.key} type="button" className="sf-segmented__btn" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+                {f.label} <span className="sf-muted">{counts[f.key] ?? 0}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {status === 'loading' && <StatePanel kind="loading" title="Carregando reservas…" />}
+        {status === 'error' && !stays.length && (
+          <StatePanel kind="error" title="Não foi possível carregar as reservas." action={<button type="button" className="sf-btn sf-btn--dark" onClick={reload}>Tentar de novo</button>}>{error}</StatePanel>
         )}
-      </AnimatePresence>
-    </motion.div>
+        {status !== 'loading' && !(status === 'error' && !stays.length) && (visible.length ? (
+          <div className="sf-table-wrap">
+            <table className="sf-table">
+              <thead>
+                <tr>
+                  <th scope="col">Hóspede</th>
+                  <th scope="col">Reserva</th>
+                  <th scope="col">Período</th>
+                  <th scope="col">Diárias</th>
+                  <th scope="col">Pagamento</th>
+                  <th scope="col">Situação</th>
+                  <th scope="col" className="sf-num">Valor</th>
+                  <th scope="col"><span className="sf-sr-only">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((stay) => {
+                  const badge = stay.status === STATUS.CONFIRMADA || stay.status === STATUS.HOSPEDADA ? stayBadge(stay, today()) : { label: STATUS_LABEL[stay.status], tone: stay.status === STATUS.FINALIZADA ? 'out' : 'neutral' }
+                  return (
+                    <tr key={stay.id}>
+                      <td>
+                        <span className="sf-rowlink sf-rowlink--static">
+                          <Avatar name={stay.mainGuest} tone={badge.tone} />
+                          <span className="sf-rowlink__text">
+                            <span className={stay.mainGuest ? 'sf-strong' : 'sf-muted'}>{stay.mainGuest ?? 'Sem hóspede vinculado'}</span>
+                            <span className="sf-muted sf-small">{stay.guests.length ? plural(stay.guests.length, 'hóspede', 'hóspedes') : 'Nenhum hóspede'}</span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="sf-strong sf-tabular">#{stay.id}</td>
+                      <td className="sf-nowrap">{formatShort(stay.inDay)} até {formatShort(stay.outDay)}</td>
+                      <td>{stay.nights}</td>
+                      <td className="sf-muted-ink">{stay.paymentMethod}</td>
+                      <td><span className={`sf-chip sf-chip--sm sf-tone--${badge.tone}`}>{badge.label}</span></td>
+                      <td className="sf-num sf-strong">{formatMoney(stay.value)}</td>
+                      <td className="sf-num sf-nowrap">
+                        {(stay.status === STATUS.CONFIRMADA || stay.status === STATUS.HOSPEDADA) && (
+                          <button type="button" className="sf-btn sf-btn--text" onClick={() => setGuestFormFor(stay)}>Adicionar hóspede</button>
+                        )}
+                        <button type="button" className="sf-icon-btn sf-icon-btn--danger" aria-label={`Excluir reserva #${stay.id}`} onClick={() => setToDelete(stay)}>
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : stays.length ? (
+          <StatePanel kind="empty" title="Nenhuma reserva encontrada.">Tente outro filtro ou outra busca.</StatePanel>
+        ) : (
+          <StatePanel kind="empty" title="Nenhuma reserva ainda." action={<button type="button" className="sf-btn sf-btn--dark" onClick={() => setParam('nova', '1')}>Criar a primeira reserva</button>} />
+        ))}
+      </section>
+
+      <ReservationForm open={formOpen} onClose={() => setParam('nova', '')} onCreated={(created) => setGuestFormFor({ id: created.id })} />
+      <GuestForm open={Boolean(guestFormFor)} reservationId={guestFormFor?.id} onClose={() => setGuestFormFor(null)} />
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        title={toDelete ? `Excluir a reserva #${toDelete.id}?` : ''}
+        description="A reserva é apagada e os hóspedes ficam sem reserva vinculada. Isso não pode ser desfeito."
+        confirmLabel="Excluir reserva"
+        onConfirm={confirmDelete}
+        onClose={() => setToDelete(null)}
+      />
+    </div>
   )
 }
-
-const inputStyle = {
-  width: '100%',
-  padding: '0.8rem 1rem',
-  borderRadius: '10px',
-  background: 'rgba(255,255,255,0.05)',
-  border: '1px solid var(--border)',
-  color: 'white',
-  outline: 'none'
-}
-
-const labelStyle = {
-  fontSize: '0.85rem',
-  color: 'var(--text-dim)',
-  marginBottom: '0.5rem',
-  display: 'block'
-}
-
-export default Reservations

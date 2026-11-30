@@ -1,5 +1,6 @@
 package com.argus.hotel.api.controllers;
 
+import com.argus.hotel.api.dto.GuestRequest;
 import com.argus.hotel.domain.entities.Guest;
 import com.argus.hotel.domain.services.GuestService;
 import lombok.RequiredArgsConstructor;
@@ -28,8 +29,8 @@ public class GuestController {
     }
 
     @PostMapping
-    public ResponseEntity<Guest> create(@RequestBody Guest guest) {
-        return ResponseEntity.ok(service.save(guest));
+    public ResponseEntity<Guest> create(@RequestBody GuestRequest request) {
+        return ResponseEntity.ok(service.create(request));
     }
 
     @DeleteMapping("/{id}")

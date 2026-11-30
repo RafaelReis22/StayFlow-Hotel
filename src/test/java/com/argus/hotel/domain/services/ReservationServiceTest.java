@@ -1,6 +1,8 @@
 package com.argus.hotel.domain.services;
 
 import com.argus.hotel.domain.entities.Reservation;
+import com.argus.hotel.domain.entities.ReservationStatus;
+import com.argus.hotel.infra.repositories.GuestRepository;
 import com.argus.hotel.infra.repositories.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -23,6 +26,9 @@ class ReservationServiceTest {
 
     @Mock
     private ReservationRepository repository;
+
+    @Mock
+    private GuestRepository guestRepository;
 
     @InjectMocks
     private ReservationService service;
@@ -82,8 +88,83 @@ class ReservationServiceTest {
     }
 
     @Test
-    void deleteShouldCallRepository() {
+    void deleteShouldDetachGuestsBeforeDeleting() {
         service.deleteById(1L);
-        verify(repository).deleteById(1L);
+        var order = inOrder(guestRepository, repository);
+        order.verify(guestRepository).detachFromReservation(1L);
+        order.verify(repository).deleteById(1L);
+    }
+
+    @Test
+    void saveShouldRejectCheckOutNotAfterCheckIn() {
+        Reservation invalid = Reservation.builder()
+                .checkInDate(LocalDate.of(2025, 12, 10))
+                .checkOutDate(LocalDate.of(2025, 12, 10))
+                .paymentMethod("Pix")
+                .build();
+        assertThatThrownBy(() -> service.save(invalid))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("saída");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void saveShouldForceConfirmedStatusOnNewReservation() {
+        reservationWithoutValue.setStatus(ReservationStatus.FINALIZADA);
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(service.save(reservationWithoutValue).getStatus()).isEqualTo(ReservationStatus.CONFIRMADA);
+    }
+
+    @Test
+    void checkInShouldMoveConfirmedToHospedada() {
+        when(repository.findById(1L)).thenReturn(Optional.of(reservationWithValue));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(service.checkIn(1L).getStatus()).isEqualTo(ReservationStatus.HOSPEDADA);
+    }
+
+    @Test
+    void checkInShouldRejectReservationAlreadyCheckedIn() {
+        reservationWithValue.setStatus(ReservationStatus.HOSPEDADA);
+        when(repository.findById(1L)).thenReturn(Optional.of(reservationWithValue));
+        assertThatThrownBy(() -> service.checkIn(1L)).isInstanceOf(IllegalStateException.class);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void checkOutShouldRequireCheckIn() {
+        when(repository.findById(1L)).thenReturn(Optional.of(reservationWithValue));
+        assertThatThrownBy(() -> service.checkOut(1L)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void checkOutShouldMoveHospedadaToFinalizada() {
+        reservationWithValue.setStatus(ReservationStatus.HOSPEDADA);
+        when(repository.findById(1L)).thenReturn(Optional.of(reservationWithValue));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(service.checkOut(1L).getStatus()).isEqualTo(ReservationStatus.FINALIZADA);
+    }
+
+    @Test
+    void cancelShouldOnlyApplyBeforeCheckIn() {
+        when(repository.findById(1L)).thenReturn(Optional.of(reservationWithValue));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(service.cancel(1L).getStatus()).isEqualTo(ReservationStatus.CANCELADA);
+
+        reservationWithValue.setStatus(ReservationStatus.HOSPEDADA);
+        assertThatThrownBy(() -> service.cancel(1L)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void transitionsShouldFailForUnknownReservation() {
+        when(repository.findById(99L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.checkIn(99L))
+                .isInstanceOf(NoSuchElementException.class)
+                .hasMessageContaining("#99");
+    }
+
+    @Test
+    void legacyReservationWithoutStatusIsTreatedAsConfirmed() {
+        reservationWithValue.setStatus(null);
+        assertThat(reservationWithValue.getStatus()).isEqualTo(ReservationStatus.CONFIRMADA);
     }
 }

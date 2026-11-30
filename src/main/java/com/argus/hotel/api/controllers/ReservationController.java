@@ -32,6 +32,21 @@ public class ReservationController {
         return ResponseEntity.ok(service.save(reservation));
     }
 
+    @PostMapping("/{id}/check-in")
+    public ResponseEntity<Reservation> checkIn(@PathVariable Long id) {
+        return ResponseEntity.ok(service.checkIn(id));
+    }
+
+    @PostMapping("/{id}/check-out")
+    public ResponseEntity<Reservation> checkOut(@PathVariable Long id) {
+        return ResponseEntity.ok(service.checkOut(id));
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<Reservation> cancel(@PathVariable Long id) {
+        return ResponseEntity.ok(service.cancel(id));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.deleteById(id);

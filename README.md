@@ -21,8 +21,8 @@ graph TD
 
 ### Principais Diferenciais Técnicos
 
-1. **Interface Moderna**: Desenvolvida com React, Vite, Framer Motion e Lucide-Icons para uma experiência de usuário premium.
-2. **Dashboard em Tempo Real**: Estatísticas dinâmicas integradas diretamente com o backend.
+1. **Painel de operação da recepção**: chegadas, hospedados e saídas do dia, progresso de check-in/check-out, hóspedes na casa e agenda da semana, tudo calculado a partir das reservas reais (React, Vite e Lucide-Icons).
+2. **Check-in e check-out**: cada reserva segue o ciclo `CONFIRMADA → HOSPEDADA → FINALIZADA` (ou `CANCELADA` antes do check-in), com regras validadas no backend.
 3. **Database Especialista**: Migrado para PostgreSQL com tipos de alta precisão (`NUMERIC` para valores financeiros e `DATE` para registros temporais).
 4. **Segurança Simplificada**: Configuração pronta para expansão, focada em performance e facilidade de manutenção.
 
@@ -37,8 +37,23 @@ Refatoramos o modelo para garantir integridade e performance:
 | `reservas` | `id` | SERIAL | Chave Primária |
 | `reservas` | `valor` | NUMERIC(12,2) | Precisão financeira absoluta |
 | `reservas` | `data_entrada` | DATE | Formato otimizado |
+| `reservas` | `status` | VARCHAR(20) | `CONFIRMADA`, `HOSPEDADA`, `FINALIZADA` ou `CANCELADA` |
 | `hospedes` | `id` | SERIAL | Chave Primária |
 | `hospedes` | `nome` | VARCHAR(25) | Nome do hóspede |
+| `hospedes` | `id_reserva` | BIGINT | Reserva do hóspede (exposta na API como `reservationId`) |
+
+### Endpoints
+
+| Método | Caminho | Descrição |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/reservations` | Lista e cria reservas (a data de saída precisa ser depois da entrada) |
+| `POST` | `/api/reservations/{id}/check-in` | Reserva confirmada passa a hospedada |
+| `POST` | `/api/reservations/{id}/check-out` | Reserva hospedada passa a finalizada |
+| `POST` | `/api/reservations/{id}/cancel` | Cancela uma reserva que ainda não teve check-in |
+| `DELETE` | `/api/reservations/{id}` | Exclui a reserva e desvincula os hóspedes |
+| `GET` / `POST` / `DELETE` | `/api/guests` | Hóspedes; o `POST` aceita `reservationId` para vincular a uma reserva |
+
+Erros de regra de negócio voltam com `{ "message": "..." }` (400, 404 ou 409).
 
 ---
 
@@ -67,6 +82,7 @@ mvn spring-boot:run
 cd frontend
 npm install
 npm run dev
+npm test   # testes da lógica do painel (Vitest)
 ```
 
 Acesse em: `http://localhost:3000`
